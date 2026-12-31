@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.7.0
+
+* Added `--debug-headers` CLI argument (and `DEBUG_HEADERS` environment variable) to display incoming request, outgoing request, and response headers in the logs for easier debugging.
+* Added `--no-via` CLI argument (and `NO_VIA` environment variable) to suppress adding the `Via: 1.1 simprox` header to forwarded requests, and to explicitly set the `Host` header to the target host and port instead of preserving the original client `Host` header.
+
+## 0.6.0
+
+* Added `--req-header` (`-H`) and `--resp-header` CLI arguments to allow adding, overriding, or removing HTTP headers on requests and responses (use `NAME:` or just `NAME` to remove a header).
+* Added `--strip-prefix` CLI argument to remove a specific path prefix from incoming requests before forwarding them to the target host.
+* Refactored internal configuration handling to use `Arc<Config>` for cleaner and more efficient state sharing in the async proxy handler.
+
 ## 0.5.0
 
 * update all dependencies, rust edition 2024
@@ -26,4 +37,4 @@ Breaking change: `--listen-host` was renamed to `--listen`
 
 ## 0.1.0
 
-Intial release
+Initial release
