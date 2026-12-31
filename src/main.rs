@@ -14,7 +14,8 @@ use http_body_util::{BodyExt, Empty, Full};
 use hyper::body::{Bytes, Incoming};
 use hyper::header::{
     ACCESS_CONTROL_ALLOW_HEADERS, ACCESS_CONTROL_ALLOW_METHODS, ACCESS_CONTROL_ALLOW_ORIGIN,
-    ACCESS_CONTROL_MAX_AGE, ACCESS_CONTROL_REQUEST_HEADERS, HeaderName, HOST, HeaderValue, VIA,
+    ACCESS_CONTROL_MAX_AGE, ACCESS_CONTROL_REQUEST_HEADERS, CONNECTION, HeaderName, HOST,
+    HeaderValue, UPGRADE, VIA,
 };
 use hyper::service::service_fn;
 use hyper::{Method, Request, Response, StatusCode, Uri};
@@ -176,6 +177,105 @@ async fn proxy_request(
     if config.skip_cors && req.method() == Method::OPTIONS {
         return Ok(preflight_response(&req));
     }
+
+    // --- WEBSOCKET UPGRADE DETECTION ---
+    let is_websocket = req.headers().get(UPGRADE)
+        .and_then(|v| v.to_str().ok())
+        .map(|v| v.eq_ignore_ascii_case("websocket"))
+        .unwrap_or(false)
+        && req.headers().get(CONNECTION)
+            .and_then(|v| v.to_str().ok())
+            .map(|v| v.to_ascii_lowercase().contains("upgrade"))
+            .unwrap_or(false);
+
+    if is_websocket {
+        info!("Detected WebSocket upgrade request");
+
+        // 1. Capture the incoming upgrade future before consuming the request
+        let upgraded_incoming = hyper::upgrade::on(&mut req);
+
+        // 2. Build target URI
+        let uri: Uri = match format!("{}{}", config.target_host, path_and_query).parse() {
+            Ok(uri) => uri,
+            Err(e) => {
+                error!("Invalid target uri: {:?}", e);
+                return Ok(text_response(StatusCode::BAD_GATEWAY, "invalid target uri"));
+            }
+        };
+
+        // Set Host header appropriately
+        if config.no_via {
+            if let Some(authority) = uri.authority() {
+                if let Ok(host_val) = HeaderValue::from_str(authority.as_str()) {
+                    req.headers_mut().insert(HOST, host_val);
+                }
+            }
+        } else {
+            req.headers_mut().remove(HOST);
+            req.headers_mut()
+                .append(VIA, HeaderValue::from_static("1.1 simprox"));
+        }
+
+        *req.uri_mut() = uri;
+
+        // 3. Forward the request to the target
+        match client.request(req).await {
+            Ok(mut resp) => {
+                // 4. Check if target accepted the upgrade
+                if resp.status() == StatusCode::SWITCHING_PROTOCOLS {
+                    info!("Target accepted WebSocket upgrade");
+
+                    let upgraded_outgoing = hyper::upgrade::on(&mut resp);
+
+                    // 5. Spawn a task to splice the I/O streams bidirectionally
+                    tokio::spawn(async move {
+                        let (res_in, res_out) =
+                            tokio::join!(upgraded_incoming, upgraded_outgoing);
+                        match (res_in, res_out) {
+                            (Ok(incoming_io), Ok(outgoing_io)) => {
+                                // Wrap hyper's Upgraded type in TokioIo to implement tokio::io::AsyncRead/AsyncWrite
+                                let mut incoming_io = TokioIo::new(incoming_io);
+                                let mut outgoing_io = TokioIo::new(outgoing_io);
+                                match tokio::io::copy_bidirectional(
+                                    &mut incoming_io,
+                                    &mut outgoing_io,
+                                )
+                                .await
+                                {
+                                    Ok((client_to_target, target_to_client)) => {
+                                        info!(
+                                            "WebSocket closed gracefully (C->T: {} bytes, T->C: {} bytes)",
+                                            client_to_target, target_to_client
+                                        );
+                                    }
+                                    Err(e) => error!("WebSocket copy error: {}", e),
+                                }
+                            }
+                            (Err(e), _) | (_, Err(e)) => {
+                                error!("WebSocket upgrade failed: {}", e)
+                            }
+                        }
+                    });
+
+                    // 6. Return the 101 response to the client.
+                    // We intentionally skip response header overrides here to avoid
+                    // breaking the Sec-WebSocket-Accept handshake.
+                    return Ok(resp.map(|b| b.boxed()));
+                } else {
+                    // Target rejected the upgrade (e.g., 400 or 403), forward it normally
+                    return Ok(resp.map(|b| b.boxed()));
+                }
+            }
+            Err(e) => {
+                error!("FAILED: proxy target unavailable for WebSocket: {:?}", e);
+                return Ok(text_response(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "proxy target unavailable",
+                ));
+            }
+        }
+    }
+    // --- END WEBSOCKET LOGIC ---
 
     // Apply request header overrides
     for rule in &config.req_headers {
