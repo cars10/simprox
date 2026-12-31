@@ -204,11 +204,22 @@ async fn proxy_request(
             return Ok(text_response(StatusCode::BAD_GATEWAY, "invalid target uri"));
         }
     };
+
+    if config.no_via {
+        // Explicitly set Host header to target host and port
+        if let Some(authority) = uri.authority() {
+            if let Ok(host_val) = HeaderValue::from_str(authority.as_str()) {
+                req.headers_mut().insert(HOST, host_val);
+            }
+        }
+    } else {
+        // Drop our own Host so the client sets the target's; virtual hosts need it.
+        req.headers_mut().remove(HOST);
+        req.headers_mut()
+            .append(VIA, HeaderValue::from_static("1.1 simprox"));
+    }
+
     *req.uri_mut() = uri;
-    // Drop our own Host so the client sets the target's; virtual hosts need it.
-    req.headers_mut().remove(HOST);
-    req.headers_mut()
-        .append(VIA, HeaderValue::from_static("1.1 simprox"));
 
     if config.debug_headers {
         info!("Outgoing request headers:");

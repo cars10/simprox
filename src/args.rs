@@ -32,6 +32,7 @@ pub struct Config {
     pub resp_headers: Vec<HeaderRule>,
     pub strip_prefix: Option<String>,
     pub debug_headers: bool,
+    pub no_via: bool,
 }
 
 impl Config {
@@ -71,6 +72,7 @@ impl Config {
             .map(|s| s.trim_end_matches('/').to_string());
 
         let debug_headers = matches.get_flag("debug_headers");
+        let no_via = matches.get_flag("no_via");
 
         Config {
             listen,
@@ -81,6 +83,7 @@ impl Config {
             resp_headers,
             strip_prefix,
             debug_headers,
+            no_via,
         }
     }
 }
@@ -148,6 +151,13 @@ fn cli_args() -> ArgMatches {
                 .long("debug-headers")
                 .action(ArgAction::SetTrue)
                 .help("Display request and response headers in logs"),
+        )
+        .arg(
+            Arg::new("no_via")
+                .env_os("NO_VIA")
+                .long("no-via")
+                .action(ArgAction::SetTrue)
+                .help("Suppress adding the 'Via' header to forwarded requests"),
         )
         .get_matches()
 }
