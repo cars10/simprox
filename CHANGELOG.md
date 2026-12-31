@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+* Added transparent WebSocket proxy support (detects `Upgrade: websocket` requests and splices bidirectional I/O streams using `hyper::upgrade` and `tokio::io::copy_bidirectional`).
+* Changed default behavior to strip the `Origin` header from incoming requests to prevent target server origin/CORS checks.
+* Changed default behavior to omit the `Via: 1.1 simprox` header and explicitly set the `Host` header to the target host (previously required the `--no-via` flag).
+
 ## 0.7.0
 
 * Added `--debug-headers` CLI argument (and `DEBUG_HEADERS` environment variable) to display incoming request, outgoing request, and response headers in the logs for easier debugging.
