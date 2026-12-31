@@ -31,6 +31,7 @@ pub struct Config {
     pub req_headers: Vec<HeaderRule>,
     pub resp_headers: Vec<HeaderRule>,
     pub strip_prefix: Option<String>,
+    pub debug_headers: bool,
 }
 
 impl Config {
@@ -69,6 +70,8 @@ impl Config {
             .get_one::<String>("strip_prefix")
             .map(|s| s.trim_end_matches('/').to_string());
 
+        let debug_headers = matches.get_flag("debug_headers");
+
         Config {
             listen,
             target_host,
@@ -77,6 +80,7 @@ impl Config {
             req_headers,
             resp_headers,
             strip_prefix,
+            debug_headers,
         }
     }
 }
@@ -137,6 +141,13 @@ fn cli_args() -> ArgMatches {
                 .long("strip-prefix")
                 .value_name("PATH")
                 .help("Strip this prefix from the incoming request path before forwarding"),
+        )
+        .arg(
+            Arg::new("debug_headers")
+                .env_os("DEBUG_HEADERS")
+                .long("debug-headers")
+                .action(ArgAction::SetTrue)
+                .help("Display request and response headers in logs"),
         )
         .get_matches()
 }

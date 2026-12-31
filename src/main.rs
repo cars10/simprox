@@ -166,6 +166,13 @@ async fn proxy_request(
 
     info!("[{}] {}", req.method(), path_and_query);
 
+    if config.debug_headers {
+        info!("Incoming request headers:");
+        for (name, value) in req.headers() {
+            info!("  {}: {:?}", name, value);
+        }
+    }
+
     if config.skip_cors && req.method() == Method::OPTIONS {
         return Ok(preflight_response(&req));
     }
@@ -203,9 +210,23 @@ async fn proxy_request(
     req.headers_mut()
         .append(VIA, HeaderValue::from_static("1.1 simprox"));
 
+    if config.debug_headers {
+        info!("Outgoing request headers:");
+        for (name, value) in req.headers() {
+            info!("  {}: {:?}", name, value);
+        }
+    }
+
     match client.request(req).await {
         Ok(mut resp) => {
             info!(" => {}", resp.status());
+            
+            if config.debug_headers {
+                info!("Response headers:");
+                for (name, value) in resp.headers() {
+                    info!("  {}: {:?}", name, value);
+                }
+            }
             
             // Apply response header overrides
             for rule in &config.resp_headers {
