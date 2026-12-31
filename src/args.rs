@@ -130,14 +130,14 @@ fn cli_args() -> ArgMatches {
                 .short('H')
                 .action(ArgAction::Append)
                 .value_name("NAME:VALUE")
-                .help("Add or override a request header (use 'NAME:' to remove)"),
+                .help("Add or override a request header. Use 'NAME:' or just 'NAME' to remove it."),
         )
         .arg(
             Arg::new("resp_header")
                 .long("resp-header")
                 .action(ArgAction::Append)
                 .value_name("NAME:VALUE")
-                .help("Add or override a response header (use 'NAME:' to remove)"),
+                .help("Add or override a response header. Use 'NAME:' or just 'NAME' to remove it."),
         )
         .arg(
             Arg::new("strip_prefix")
